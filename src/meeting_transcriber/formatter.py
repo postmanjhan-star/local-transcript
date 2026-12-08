@@ -109,8 +109,14 @@ def render_markdown(name: str, metadata: dict[str, Any], segments: list[dict[str
     uncertain = [s for s in segments if s.get("suspicious")]
     if uncertain:
         lines += ["## 待核對片段（請回聽錄音，不是額外發言）", ""]
+        seen = set()
         for segment in uncertain:
-            lines += [f"- [{timestamp(segment['start'])} – {timestamp(segment['end'])}] {display_text(segment)}"]
+            source = segment.get("review_source", segment)
+            key = (source.get("id"), source["start"], source["end"])
+            if key in seen:
+                continue
+            seen.add(key)
+            lines += [f"- [{timestamp(source['start'])} – {timestamp(source['end'])}] {source['text']}"]
             review = segment.get("review", {})
             if review.get("status") == "disagrees":
                 lines.append(f"  - 第二次辨識候選（未採用）：{review['text']}")
