@@ -1,14 +1,24 @@
-model: medium
+model: large-v3
 language: zh
 device: auto
 compute_type: auto
 traditional_chinese: true
-beam_size: 5
+beam_size: 8
+# 高精度模式：可切回 medium / beam_size 5 以降低運算需求。
+condition_on_previous_text: true
+prompt_reset_on_temperature: 0.2
+review_retry: true
+review_logprob: -0.8
+review_word_probability: 0.55
+hotwords: >
+  iCube SODA SMT MES WMS ERP IPQC PCB Wafer Waffle Barcode Feeder
+  工單 工令 批次 批號 槽位 上料 下料 補料 接料 換料 過站 防呆 追溯
 vad_filter: true
 vad_parameters:
-  min_silence_duration_ms: 500
-  speech_pad_ms: 400
-  threshold: 0.5
+  min_silence_duration_ms: 800
+  min_speech_duration_ms: 100
+  speech_pad_ms: 500
+  threshold: 0.35
 
 # 每次僅解碼 5 分鐘；接續或恢復時重疊 15 秒。
 chunk_seconds: 300
@@ -40,7 +50,8 @@ initial_prompt: >
   常見詞彙包括 iCube、Wafer、Waffle、晶圓、晶片、
   載板、基板、工令、工單、批次、批號、Barcode、
   ERP、SMT、PCB、feeder、槽位、上料、補料、
-  物料防呆、生產追溯、產品料號、材料料號。
+  物料防呆、生產追溯、產品料號、材料料號、MES、WMS、SODA、IPQC、
+  上下料、換料、接料、過站。
 
 terminology:
   iQube: iCube
@@ -56,3 +67,8 @@ terminology:
   pcb: PCB
   erp: ERP
   smt: SMT
+  mes: MES
+  wms: WMS
+  ipqc: IPQC
+  soda: SODA
+  feeder: Feeder
