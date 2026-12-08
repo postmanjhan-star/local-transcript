@@ -248,6 +248,8 @@ class Transcriber:
                         reasons = review_reasons(converted, self.config)
                         converted["suspicious_reasons"] = reasons
                         converted["suspicious"] = bool(reasons)
+                        if reasons:
+                            converted["review_source"] = {k: converted[k] for k in ("id", "start", "end", "text")}
                         if self.config.review_retry and reasons:
                             converted["review"] = retry_segment(
                                 self.manager.model, path, offset, converted, self.config,
