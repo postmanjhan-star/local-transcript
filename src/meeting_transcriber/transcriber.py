@@ -13,6 +13,7 @@ from .errors import CancelledError, CheckpointError, TranscriberError
 from .formatter import TextNormalizer, expected_outputs, suspicious_reasons, write_outputs
 from .models import ModelManager
 from .progress import ProgressEvent
+from .review import review_reasons, retry_segment
 from .utils import (already_processed, append_segment, archive_results, load_partial, now_iso,
                     output_path, read_json, same_source, source_identity, write_json)
 
@@ -56,7 +57,8 @@ def convert_segment(segment: Any, offset: float, watermark: float, limit: float,
     reasons = suspicious_reasons(text, previous, **metrics)
     if trimmed and not getattr(segment, "words", None):
         reasons.append("overlap_without_word_timestamps")
-    words = [{"start": max(start, offset + float(w.start)), "end": min(end, offset + float(w.end)), "word": w.word}
+    words = [{"start": max(start, offset + float(w.start)), "end": min(end, offset + float(w.end)), "word": w.word,
+              "probability": float(getattr(w, "probability", 1.0))}
              for w in (getattr(segment, "words", None) or [])
              if offset + (w.start + w.end) / 2 > watermark and offset + w.start < end]
     words = [w for w in words if w["end"] >= w["start"]]
@@ -230,7 +232,9 @@ class Transcriber:
                     str(path), language=self.config.language, beam_size=self.config.beam_size,
                     initial_prompt=self.config.initial_prompt or None, vad_filter=self.config.vad_filter,
                     vad_parameters=dict(self.config.vad_parameters), word_timestamps=True,
-                    condition_on_previous_text=False, task="transcribe")
+                    condition_on_previous_text=self.config.condition_on_previous_text,
+                    prompt_reset_on_temperature=self.config.prompt_reset_on_temperature,
+                    hotwords=self.config.hotwords or None, task="transcribe")
                 while True:
                     self.check_cancel()
                     # Only inference failures trigger CUDA fallback; disk-write failures must propagate.
@@ -241,6 +245,13 @@ class Transcriber:
                     watermark = max(done, segments[-1]["end"] if segments else 0)
                     converted = convert_segment(segment, offset, watermark, chunk_end, self.normalizer, segments)
                     if converted:
+                        reasons = review_reasons(converted, self.config)
+                        converted["suspicious_reasons"] = reasons
+                        converted["suspicious"] = bool(reasons)
+                        if self.config.review_retry and reasons:
+                            converted["review"] = retry_segment(
+                                self.manager.model, path, offset, converted, self.config,
+                                self.normalizer.normalize, self.check_cancel)
                         append_segment(partial, converted)
                         segments.append(converted)
                         self.on_segment(converted)
