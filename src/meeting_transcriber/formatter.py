@@ -88,7 +88,7 @@ AI_PROMPT = """---
 2. 將內容分類為：現況、問題、需求、決議、待確認事項、Action Items。
 3. 專有名詞：iCube、Wafer、Waffle、Barcode、ERP、SMT。
 4. 使用「批次／批號」，不得寫成 P 次。
-5. 如果內容無法確定，標示「待確認」，不要猜測。
+5. 如果內容無法確定，標示「待確認」，不要猜測。第二次辨識候選不是已確認的原始發言，不得當成額外發言或自行採用。
 """
 
 
@@ -106,6 +106,22 @@ def render_markdown(name: str, metadata: dict[str, Any], segments: list[dict[str
         lines += [display_text(segment), ""]
     if not segments:
         lines += ["（未辨識到語音內容。）", ""]
+    uncertain = [s for s in segments if s.get("suspicious")]
+    if uncertain:
+        lines += ["## 待核對片段（請回聽錄音，不是額外發言）", ""]
+        seen = set()
+        for segment in uncertain:
+            source = segment.get("review_source", segment)
+            key = (source.get("id"), source["start"], source["end"])
+            if key in seen:
+                continue
+            seen.add(key)
+            lines += [f"- [{timestamp(source['start'])} – {timestamp(source['end'])}] {source['text']}"]
+            review = segment.get("review", {})
+            if review.get("status") == "disagrees":
+                lines.append(f"  - 第二次辨識候選（未採用）：{review['text']}")
+            lines.append("  - 判定原因：" + ", ".join(segment.get("suspicious_reasons", [])))
+        lines.append("")
     lines.append(AI_PROMPT)
     return "\n".join(lines)
 

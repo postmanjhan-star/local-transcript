@@ -43,6 +43,12 @@ class Config:
     models_dir: Path = Path("models")
     logs_dir: Path = Path("logs")
     ffmpeg_path: str | None = None
+    condition_on_previous_text: bool = False
+    prompt_reset_on_temperature: float = 0.2
+    hotwords: str = ""
+    review_retry: bool = False
+    review_logprob: float = -0.8
+    review_word_probability: float = 0.55
     initial_prompt: str = ""
     terminology: dict[str, str] = field(default_factory=dict)
 
@@ -98,7 +104,7 @@ def load_config(path: Path, overrides: dict[str, Any] | None = None) -> Config:
     if cfg.compute_type not in {"auto", "int8", "int8_float16", "int8_float32", "int8_bfloat16",
                                 "float16", "float32", "bfloat16", "int16", "default"}:
         raise ConfigError("compute_type 不受支援。")
-    for key in ("traditional_chinese", "vad_filter", "offline", "diarize"):
+    for key in ("traditional_chinese", "vad_filter", "offline", "diarize", "condition_on_previous_text", "review_retry"):
         if type(getattr(cfg, key)) is not bool:
             raise ConfigError(f"{key} 必須是 true / false。")
     _number(cfg.beam_size, "beam_size", 1, 20, True)
@@ -107,6 +113,11 @@ def load_config(path: Path, overrides: dict[str, Any] | None = None) -> Config:
     _number(cfg.speaker_threshold, "speaker_threshold", 0.05, 1.5)
     _number(cfg.chunk_seconds, "chunk_seconds", 30, 900)
     _number(cfg.overlap_seconds, "overlap_seconds", 0, min(30, cfg.chunk_seconds / 2))
+    _number(cfg.prompt_reset_on_temperature, "prompt_reset_on_temperature", 0, 1)
+    _number(cfg.review_logprob, "review_logprob", -10, 0)
+    _number(cfg.review_word_probability, "review_word_probability", 0, 1)
+    if not isinstance(cfg.hotwords, str):
+        raise ConfigError("hotwords 必須為字串。")
     if not isinstance(cfg.initial_prompt, str):
         raise ConfigError("initial_prompt 必須為字串。")
     if not isinstance(cfg.terminology, dict) or any(
