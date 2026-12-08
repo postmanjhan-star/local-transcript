@@ -8,7 +8,7 @@
 已完成安裝後，雙擊 **`run-ui.bat`** 開啟桌面視窗。舊版使用者先重新執行一次 `setup.ps1`，uv 會自動補齊介面與說話者模型執行套件。
 
 1. 把音檔拖到視窗，或按「選擇檔案」。可以一次加入多個錄音。
-2. 選擇辨識模型；預設 `medium`，一般 CPU 若希望較快可選 `small`。
+2. 選擇辨識模型；隨附設定預設 `large-v3`（高精度優先）；一般 CPU 可改選 `medium` 或 `small`。
 3. 需要標示不同人時，勾選「區分不同人說話」。人數可選「自動」，或指定 1–20 人。
 4. 按「開始轉錄」。介面顯示目前階段、百分比、已處理音訊長度、耗時與**本階段預估剩餘時間**。
 5. 文字會陸續出現在預覽區；完成後可複製全文或開啟輸出資料夾。勾選說話者區分時，分析完成後預覽及輸出會更新為 `【說話者 1】…`、`【說話者 2】…`。
@@ -121,13 +121,13 @@ YAML 內的相對路徑以 **config.yaml 所在目錄**為基準；CLI 輸入檔
 修改 `config.yaml` 即可：
 
 ```yaml
-model: medium
+model: large-v3
 language: zh
 device: auto
 compute_type: auto
 ```
 
-- 一般 CPU：`small` 較快；`medium` 為預設，較有利於混合中文與英文術語，但長錄音可能比音訊時長更慢。
+- 一般 CPU：`small` 較快；`medium` 可作為平衡選項，較有利於混合中文與英文術語，但長錄音可能比音訊時長更慢。
 - NVIDIA GPU：可使用 `medium` 或 `large-v3`；實際速度與可用記憶體依硬體和錄音而異。
 - CTranslate2 偵測 CUDA、檢查精度支援並嘗試載入。載入或 Python 可捕捉的推論錯誤會自動回退 CPU int8，保留已寫入片段。
 - 現行 faster-whisper 的 GPU 環境需要相容的 NVIDIA 驅動、CUDA 12 cuBLAS 與 cuDNN 9；依 [faster-whisper 官方安裝說明](https://github.com/SYSTRAN/faster-whisper#gpu) 準備。沒有這些套件仍可用 CPU。程式不安裝顯示卡驅動。
@@ -140,6 +140,22 @@ compute_type: auto
 ```
 
 模型放在 `models`，採 Hugging Face 預設快取結構。每次先確認完整本機快取，有快取就不查詢網路。自訂模型目錄必須至少包含 `model.bin`、`config.json`、`tokenizer.json`；建議攜帶完整下載目錄。未包含 tokenizer 的模型會直接報錯，不會暗中從網路補抓。
+
+## 高精度辨識與待核對片段
+
+隨附 config.yaml 預設 large-v3、beam_size 8、較寬鬆的 VAD、有限的前文連續性及製造業 hotwords。GPU 仍優先 float16；CPU fallback 仍為 int8，長錄音可能很慢。這些是待實際驗收的高品質候選設定，不代表所有錄音的 CER 必然下降。自訂 YAML 未提供新選項時，維持獨立解碼且不額外重辨識。
+
+- condition_on_previous_text 可設 false，以抑制重複文字或上下文誤導。
+- review_retry: true 時，對可疑或低信心片段以原始音訊的相同時間範圍做第二次獨立解碼（不使用 VAD、前文或初始 prompt；最長 30 秒）。這不是第二個模型，也不能找回完全未被第一輪偵測到的語音。
+- review_logprob 與 review_word_probability 為可疑判定門檻，不是正確率。JSON 保留逐字 probability、review_source 與 review 候選；Markdown 增加待核對附錄。兩次不同時保留第一輪文字及候選，不自動採用，避免捏造人名、數字、責任歸屬。
+- 變更模型、hotwords 或辨識設定會觸發既有結果的歷史備份及重新轉錄。完全離線時請先下載 large-v3。
+- 實際準確率以人工核對的 1–5 分鐘代表性錄音片段測量。分別以 medium 原始設定及高精度設定產出不含說話者標籤的純 TXT，再執行：
+
+```powershell
+uv run --no-sync python scripts/evaluate_cer.py reference.txt baseline.txt candidate.txt
+```
+
+CER 為繁體統一、忽略標點及空白後的字元編輯距離除以參考字元數。仍須另外人工核對人名、專有名詞、數字、否定詞、漏句及說話者歸屬。保留原音檔及原始逐字稿。
 
 ## 長錄音、保存與續跑
 
@@ -158,9 +174,10 @@ chunk_seconds: 300       # 30–900 秒，減小可降低音訊暫存記憶體
 overlap_seconds: 15      # 0–30 秒，且不得大於 chunk_seconds 的一半
 vad_filter: true
 vad_parameters:
-  min_silence_duration_ms: 500
-  speech_pad_ms: 400
-  threshold: 0.5
+  min_silence_duration_ms: 800
+  min_speech_duration_ms: 100
+  speech_pad_ms: 500
+  threshold: 0.35
 ```
 
 ## 輸出格式與原始文字
